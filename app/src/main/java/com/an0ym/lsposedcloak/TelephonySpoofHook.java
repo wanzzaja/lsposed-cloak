@@ -17,19 +17,25 @@ public final class TelephonySpoofHook {
     private static final int FAKE_LAC = 1234;
     private static final int FAKE_CID = 50000 + RNG.nextInt(5000);
     
-    // Generate Fake IMEI & MEID 15 Digit
+    // IMEI Palsu (15 Digit)
     private static final String FAKE_IMEI = "35" + (100000000000L + RNG.nextInt(900000000));
     private static final String FAKE_MEID = "A10000" + String.format("%08d", RNG.nextInt(99999999));
 
     public static void install(XC_LoadPackage.LoadPackageParam lp) {
         try {
+            // 1. Hook TelephonyManager (Level Aplikasi)
             hookTelephonyManager(lp);
-            hookPhoneSubInfo(lp); // Hook Binder/AIDL (Level Dewa)
-            Logger.i("TelephonySpoofHook installed (Deep Mode)");
+            
+            // 2. Hook Proxy Binder AIDL (Level System Service)
+            hookPhoneSubInfoProxy(lp);
+            
+            // 3. Hook Controller System (Android 10+)
+            hookPhoneSubInfoController(lp);
+            
+            Logger.i("TelephonySpoofHook installed (Nuclear Mode)");
         } catch (Throwable t) { Logger.e("TelephonySpoofHook", t); }
     }
 
-    // LAYER 1: TelephonyManager Standar
     private static void hookTelephonyManager(XC_LoadPackage.LoadPackageParam lp) {
         try {
             Class<?> tmClass = XposedHelpers.findClass("android.telephony.TelephonyManager", lp.classLoader);
@@ -43,8 +49,8 @@ public final class TelephonySpoofHook {
             XposedBridge.hookAllMethods(tmClass, "getMeid", new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam param) { param.setResult(FAKE_MEID); }
             });
-
-            // Hook Cell Info
+            
+            // Cell Info
             XposedBridge.hookAllMethods(tmClass, "getAllCellInfo", new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
@@ -60,9 +66,7 @@ public final class TelephonySpoofHook {
         } catch (Throwable ignored) {}
     }
 
-    // LAYER 2: Binder/AIDL (IPhoneSubInfo)
-    // RASP Shopee/TikTok sering nembak langsung ke proxy ini
-    private static void hookPhoneSubInfo(XC_LoadPackage.LoadPackageParam lp) {
+    private static void hookPhoneSubInfoProxy(XC_LoadPackage.LoadPackageParam lp) {
         try {
             Class<?> subInfoClass = XposedHelpers.findClass("com.android.internal.telephony.IPhoneSubInfo$Stub$Proxy", lp.classLoader);
             
@@ -76,6 +80,26 @@ public final class TelephonySpoofHook {
                 @Override protected void afterHookedMethod(MethodHookParam param) { param.setResult(FAKE_IMEI); }
             });
             XposedBridge.hookAllMethods(subInfoClass, "getMeidForSubscriber", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) { param.setResult(FAKE_MEID); }
+            });
+        } catch (Throwable ignored) {}
+    }
+
+    private static void hookPhoneSubInfoController(XC_LoadPackage.LoadPackageParam lp) {
+        try {
+            // Nembak implementasi di system framework
+            Class<?> controllerClass = XposedHelpers.findClass("com.android.internal.telephony.PhoneSubInfoController", lp.classLoader);
+            
+            XposedBridge.hookAllMethods(controllerClass, "getImeiForSubscriber", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) { param.setResult(FAKE_IMEI); }
+            });
+            XposedBridge.hookAllMethods(controllerClass, "getDeviceIdForSubscriber", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) { param.setResult(FAKE_IMEI); }
+            });
+            XposedBridge.hookAllMethods(controllerClass, "getDeviceId", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) { param.setResult(FAKE_IMEI); }
+            });
+            XposedBridge.hookAllMethods(controllerClass, "getMeidForSubscriber", new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam param) { param.setResult(FAKE_MEID); }
             });
         } catch (Throwable ignored) {}
